@@ -1,0 +1,59 @@
+name: Build TDLib Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Prepare environment
+        run: |
+          df -h
+          docker version
+          docker buildx version
+
+      - name: Download official TDLib
+        run: |
+          git init td
+          git -C td remote add origin https://github.com/tdlib/td.git
+          git -C td fetch --depth=1 origin bc9c263e2bfee06aaab41e82db51a103376030bc
+          git -C td checkout --detach FETCH_HEAD
+          test "$(git -C td rev-parse HEAD)" = "bc9c263e2bfee06aaab41e82db51a103376030bc"
+
+      - name: Build TDLib JSONJava
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cd td/example/android
+          docker build \
+            --build-arg COMMIT_HASH=bc9c263e2bfee06aaab41e82db51a103376030bc \
+            --build-arg TDLIB_INTERFACE=JSONJava \
+            --build-arg ANDROID_NDK_VERSION=28.2.13676358 \
+            --build-arg OPENSSL_VERSION=openssl-3.5.9 \
+            --build-arg BUILD_SHARED_OPENSSL_LIBS= \
+            --build-arg ANDROID_STL=c++_static \
+            --output "type=local,dest=$GITHUB_WORKSPACE/output" .
+
+      - name: Verify output
+        run: |
+          cd output
+          test -s tdlib.zip
+          unzip -l tdlib.zip
+          cp ../td/LICENSE_1_0.txt TDLib-LICENSE.txt
+          sha256sum tdlib.zip > SHA256SUMS.txt
+
+      - name: Upload TDLib
+        uses: actions/upload-artifact@v4
+        with:
+          name: CloudLens-TDLib-1.8.67
+          path: |
+            output/tdlib.zip
+            output/TDLib-LICENSE.txt
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
